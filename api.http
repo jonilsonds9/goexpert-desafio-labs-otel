@@ -1,3 +1,53 @@
-### Obter informações meteorológicas por CEP
-GET http://localhost:8080/api/weather?cep=01153000
+### Service A - Teste com CEP válido (sucesso)
+POST http://localhost:8080/api/cep
 Content-Type: application/json
+
+{
+  "cep": "01153000"
+}
+
+### Service A - Teste com outro CEP válido
+POST http://localhost:8080/api/cep
+Content-Type: application/json
+
+{
+  "cep": "63200000"
+}
+
+###  Service A - Teste com CEP inválido (formato incorreto - poucos dígitos)
+POST http://localhost:8080/api/cep
+Content-Type: application/json
+
+{
+  "cep": "123"
+}
+
+###  Service A - Teste com CEP inválido (com hífen)
+POST http://localhost:8080/api/cep
+Content-Type: application/json
+
+{
+  "cep": "01153-000"
+}
+
+###  Service A - Teste com CEP não encontrado
+POST http://localhost:8080/api/cep
+Content-Type: application/json
+
+{
+  "cep": "99999999"
+}
+
+### Service B - Teste direto no Service B
+POST http://localhost:8081/api/weather
+Content-Type: application/json
+
+{
+  "cep": "01153000"
+}
+
+### Health check Service A
+GET http://localhost:8080/
+
+### Health check Service B
+GET http://localhost:8081/

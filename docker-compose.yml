@@ -1,10 +1,23 @@
 services:
-  app:
+  service-a:
     build:
-      context: .
+      context: ./service-a
       dockerfile: Dockerfile
-    container_name: clima-cep-go
+    container_name: service-a
     ports:
       - "8080:8080"
+    environment:
+      - PORT=8080
+      - SERVICE_B_URL=http://service-b:8081
+    depends_on:
+      - service-b
+
+  service-b:
+    build:
+      context: ./service-b
+      dockerfile: Dockerfile
+    container_name: service-b
+    ports:
+      - "8081:8081"
     env_file:
-      - .env
+      - ./service-b/.env

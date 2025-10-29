@@ -30,7 +30,7 @@ func main() {
 		_, _ = w.Write([]byte("Weather API is running"))
 	})
 
-	log.Printf("Server starting on port %s", cfg.Port)
+	log.Printf("Service B starting on port %s", cfg.Port)
 	addr := ":" + cfg.Port
 	if err := http.ListenAndServe(addr, logRequests(mux)); err != nil {
 		log.Fatalf("server error: %v", err)

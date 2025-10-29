@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,7 +60,9 @@ func TestWeatherHandler_Success(t *testing.T) {
 		&stubGeoClient{location: geoLoc, status: 200},
 		&stubWeather{tempC: 25.0, status: 200},
 	)
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=01153000", nil)
+	body := bytes.NewBufferString(`{"cep":"01153000"}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -72,21 +75,33 @@ func TestWeatherHandler_Success(t *testing.T) {
 	if resp.TempC != 25.0 {
 		t.Fatalf("unexpected tempC: %v", resp.TempC)
 	}
+	if resp.City != "Sao Paulo" {
+		t.Fatalf("unexpected city: %v", resp.City)
+	}
 }
 
 func TestWeatherHandler_InvalidCEP(t *testing.T) {
-	h := NewWeatherHandler(&stubViaCEP{}, &stubGeoClient{}, &stubWeather{})
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=abc", nil)
+	// CEP validation is now done in service-a, so service-b will try to find it and return 404
+	h := NewWeatherHandler(
+		&stubViaCEP{addr: nil, status: 404, err: errors.New("not found")},
+		&stubGeoClient{},
+		&stubWeather{},
+	)
+	body := bytes.NewBufferString(`{"cep":"abc"}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422, got %d", rec.Code)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
 	}
 }
 
 func TestWeatherHandler_NotFound(t *testing.T) {
 	h := NewWeatherHandler(&stubViaCEP{addr: &domain.ViaCEPAddress{Erro: true}, status: 200}, &stubGeoClient{}, &stubWeather{})
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=01153000", nil)
+	body := bytes.NewBufferString(`{"cep":"01153000"}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -100,7 +115,9 @@ func TestWeatherHandler_ViaCEPError(t *testing.T) {
 		&stubGeoClient{},
 		&stubWeather{tempC: 25.0, status: 200},
 	)
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=01153000", nil)
+	body := bytes.NewBufferString(`{"cep":"01153000"}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -114,7 +131,9 @@ func TestWeatherHandler_GeoClientError(t *testing.T) {
 		&stubGeoClient{location: nil, status: 500, err: errors.New("geocoding service unavailable")},
 		&stubWeather{tempC: 25.0, status: 200},
 	)
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=01153000", nil)
+	body := bytes.NewBufferString(`{"cep":"01153000"}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -135,7 +154,9 @@ func TestWeatherHandler_WeatherAPIError(t *testing.T) {
 		&stubGeoClient{location: geoLoc, status: 200},
 		&stubWeather{tempC: 0, status: 500, err: errors.New("weather service unavailable")},
 	)
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=01153000", nil)
+	body := bytes.NewBufferString(`{"cep":"01153000"}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -145,7 +166,7 @@ func TestWeatherHandler_WeatherAPIError(t *testing.T) {
 
 func TestWeatherHandler_MethodNotAllowed(t *testing.T) {
 	h := NewWeatherHandler(&stubViaCEP{}, &stubGeoClient{}, &stubWeather{})
-	req := httptest.NewRequest(http.MethodPost, "/weather?cep=01153000", nil)
+	req := httptest.NewRequest(http.MethodGet, "/weather", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -154,22 +175,19 @@ func TestWeatherHandler_MethodNotAllowed(t *testing.T) {
 }
 
 func TestWeatherHandler_EmptyCEP(t *testing.T) {
-	h := NewWeatherHandler(&stubViaCEP{}, &stubGeoClient{}, &stubWeather{})
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=", nil)
+	// Empty CEP validation is now in service-a, so service-b will try to find it and return 404
+	h := NewWeatherHandler(
+		&stubViaCEP{addr: nil, status: 404, err: errors.New("not found")},
+		&stubGeoClient{},
+		&stubWeather{},
+	)
+	body := bytes.NewBufferString(`{"cep":""}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422, got %d", rec.Code)
-	}
-}
-
-func TestWeatherHandler_CEPWithHyphen(t *testing.T) {
-	h := NewWeatherHandler(&stubViaCEP{}, &stubGeoClient{}, &stubWeather{})
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=01153-000", nil)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422, got %d", rec.Code)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
 	}
 }
 
@@ -186,7 +204,9 @@ func TestWeatherHandler_TemperatureConversion(t *testing.T) {
 		&stubGeoClient{location: geoLoc, status: 200},
 		&stubWeather{tempC: 28.5, status: 200},
 	)
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=01153000", nil)
+	body := bytes.NewBufferString(`{"cep":"01153000"}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
@@ -223,7 +243,9 @@ func TestWeatherHandler_NegativeTemperature(t *testing.T) {
 		&stubGeoClient{location: geoLoc, status: 200},
 		&stubWeather{tempC: -10.0, status: 200},
 	)
-	req := httptest.NewRequest(http.MethodGet, "/weather?cep=12345678", nil)
+	body := bytes.NewBufferString(`{"cep":"12345678"}`)
+	req := httptest.NewRequest(http.MethodPost, "/weather", body)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 

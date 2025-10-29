@@ -25,15 +25,19 @@ func NewWeatherHandler(viaCEP viacep.Client, geoClient openweathermap.Client, we
 }
 
 func (h *WeatherHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	cep := strings.TrimSpace(r.URL.Query().Get("cep"))
-	if !utils.IsValidCEP(cep) {
+
+	var req domain.WeatherRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid zipcode", http.StatusUnprocessableEntity)
 		return
 	}
+	defer r.Body.Close()
+
+	cep := strings.TrimSpace(req.CEP)
 
 	ctx, cancel := contextWithTimeout(r, 5*time.Second)
 	defer cancel()
@@ -59,6 +63,7 @@ func (h *WeatherHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := domain.WeatherResponse{
+		City:  addr.Localidade,
 		TempC: tempC,
 		TempF: utils.CelsiusToFahrenheit(tempC),
 		TempK: utils.CelsiusToKelvin(tempC),

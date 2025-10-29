@@ -1,18 +1,44 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
 	"time"
 
 	"github.com/jonilsonds9/goexpert-desafio-labs-otel-service-a/configs"
 	"github.com/jonilsonds9/goexpert-desafio-labs-otel-service-a/internal/handlers"
+	"github.com/jonilsonds9/goexpert-desafio-labs-otel-service-a/internal/telemetry"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 func main() {
 	cfg := configs.LoadConfig()
 
-	httpClient := &http.Client{Timeout: 10 * time.Second}
+	// Initialize OpenTelemetry
+	otelCollectorURL := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	if otelCollectorURL == "" {
+		otelCollectorURL = "localhost:4317"
+	}
+
+	serviceName := os.Getenv("OTEL_SERVICE_NAME")
+	if serviceName == "" {
+		serviceName = "service-a"
+	}
+
+	shutdown := telemetry.InitTracer(serviceName, otelCollectorURL)
+	defer func() {
+		if err := shutdown(context.Background()); err != nil {
+			log.Printf("Error shutting down tracer provider: %v", err)
+		}
+	}()
+
+	httpClient := &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: otelhttp.NewTransport(http.DefaultTransport),
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/cep", handlers.NewCEPHandler(httpClient, cfg.ServiceBURL))
@@ -23,11 +49,36 @@ func main() {
 		_, _ = w.Write([]byte("Service A is running"))
 	})
 
-	log.Printf("Service A starting on port %s", cfg.Port)
-	addr := ":" + cfg.Port
-	if err := http.ListenAndServe(addr, logRequests(mux)); err != nil {
-		log.Fatalf("server error: %v", err)
+	// Wrap with OTEL instrumentation
+	handler := otelhttp.NewHandler(mux, "service-a")
+
+	server := &http.Server{
+		Addr:    ":" + cfg.Port,
+		Handler: logRequests(handler),
 	}
+
+	// Handle graceful shutdown
+	go func() {
+		log.Printf("Service A starting on port %s", cfg.Port)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("server error: %v", err)
+		}
+	}()
+
+	// Wait for interrupt signal
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, os.Interrupt)
+	<-quit
+
+	log.Println("Shutting down server...")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := server.Shutdown(ctx); err != nil {
+		log.Fatal("Server forced to shutdown:", err)
+	}
+
+	log.Println("Server exited")
 }
 
 func logRequests(next http.Handler) http.Handler {

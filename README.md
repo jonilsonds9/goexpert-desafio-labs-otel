@@ -15,7 +15,71 @@ e a cidade, implementando OTEL (Open Telemetry) e Zipkin.
 
 ### Configuração
 
+1. **Clone o repositório**
 
+2. **Configure as variáveis de ambiente para o Service B**
+
+Crie um arquivo `.env` dentro da pasta `service-b`:
+
+```bash
+cd service-b
+cp .env.example .env
+```
+
+Edite o arquivo `.env` e adicione suas chaves de API:
+
+```env
+PORT=8081
+WEATHERAPI_KEY=sua_chave_weatherapi_aqui
+OPENWEATHERMAP_API_KEY=sua_chave_openweathermap_aqui
+```
+
+### Executando com Docker Compose (Recomendado)
+
+1. **Build e inicie todos os serviços (incluindo Zipkin e OTEL Collector)**
+
+Na raiz do projeto, execute:
+
+```bash
+docker-compose up --build
+```
+
+Isso irá iniciar:
+- **Zipkin** na porta `9411` - Interface de visualização de traces
+- **OTEL Collector** na porta `4317/4318` - Coleta telemetria
+- **Service A** na porta `8080` - Serviço de input
+- **Service B** na porta `8081` - Serviço de orquestração
+
+2. **Acesse o Zipkin**
+
+Abra no navegador: http://localhost:9411
+
+3. **Teste a aplicação**
+
+Faça uma requisição POST para o Service A:
+
+```bash
+curl -X POST http://localhost:8080/api/cep \
+  -H "Content-Type: application/json" \
+  -d '{"cep": "01153000"}'
+```
+
+Resposta esperada (sucesso):
+```json
+{
+  "city": "São Paulo",
+  "temp_C": 28.5,
+  "temp_F": 83.3,
+  "temp_K": 301.5
+}
+```
+
+4. **Visualize o trace no Zipkin**
+
+- Acesse http://localhost:9411
+- Clique em "Run Query"
+- Veja os traces distribuídos entre Service A e Service B
+- Clique em um trace para ver detalhes dos spans
 
 ## Descrição do desafio
 

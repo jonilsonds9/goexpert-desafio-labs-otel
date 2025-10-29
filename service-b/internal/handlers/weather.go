@@ -12,6 +12,8 @@ import (
 	"github.com/jonilsonds9/goexpert-desafio-labs-otel-service-b/internal/clients/weatherapi"
 	"github.com/jonilsonds9/goexpert-desafio-labs-otel-service-b/internal/domain"
 	"github.com/jonilsonds9/goexpert-desafio-labs-otel-service-b/internal/utils"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type WeatherHandler struct {
@@ -25,6 +27,10 @@ func NewWeatherHandler(viaCEP viacep.Client, geoClient openweathermap.Client, we
 }
 
 func (h *WeatherHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	tracer := otel.Tracer("service-b")
+	ctx, span := tracer.Start(r.Context(), "weather-request")
+	defer span.End()
+
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -39,28 +45,39 @@ func (h *WeatherHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	cep := strings.TrimSpace(req.CEP)
 
-	ctx, cancel := contextWithTimeout(r, 5*time.Second)
+	ctx, cancel := contextWithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
+	// Span para busca de CEP (conforme solicitado no README)
+	ctx, spanCEP := tracer.Start(ctx, "busca-cep")
 	addr, status, err := h.viaCEP.ConsultCEP(ctx, cep)
 	if err != nil || status >= 400 || addr == nil || addr.Erro {
+		spanCEP.RecordError(err)
+		spanCEP.End()
 		http.Error(w, "can not find zipcode", http.StatusNotFound)
 		return
 	}
+	spanCEP.SetAttributes(attribute.String("localidade", addr.Localidade))
+	spanCEP.End()
 
-	// Get coordinates from OpenWeatherMap Geocoding API
+	// Obter coordenadas (sem span separado, faz parte da busca)
 	geoLocation, statusGeo, err := h.geoClient.GetCoordinates(ctx, addr.Localidade, "BR")
 	if err != nil || statusGeo >= 400 || geoLocation == nil {
 		http.Error(w, "can not find zipcode", http.StatusNotFound)
 		return
 	}
 
-	// Get temperature using coordinates
+	// Span para busca de temperatura (conforme solicitado no README)
+	ctx, spanTemp := tracer.Start(ctx, "busca-temperatura")
 	tempC, statusW, err := h.weatherAPI.CurrentTempCByCoords(ctx, geoLocation.Lat, geoLocation.Lon)
 	if err != nil || statusW >= 400 {
+		spanTemp.RecordError(err)
+		spanTemp.End()
 		http.Error(w, "can not find zipcode", http.StatusNotFound)
 		return
 	}
+	spanTemp.SetAttributes(attribute.Float64("temperatura_celsius", tempC))
+	spanTemp.End()
 
 	resp := domain.WeatherResponse{
 		City:  addr.Localidade,
@@ -68,14 +85,12 @@ func (h *WeatherHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		TempF: utils.CelsiusToFahrenheit(tempC),
 		TempK: utils.CelsiusToKelvin(tempC),
 	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-func contextWithTimeout(r *http.Request, d time.Duration) (context.Context, context.CancelFunc) {
-	if r.Context() != nil {
-		return context.WithTimeout(r.Context(), d)
-	}
-	return context.WithTimeout(context.Background(), d)
+func contextWithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, d)
 }

@@ -1,4 +1,51 @@
 services:
+  zipkin:
+    image: openzipkin/zipkin:latest
+    container_name: zipkin
+    ports:
+      - "9411:9411"
+    networks:
+      - otel-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9411/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  otel-collector:
+    image: otel/opentelemetry-collector:latest
+    container_name: otel-collector
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./docker/otel-collector-config.yaml:/etc/otel-collector-config.yaml
+    ports:
+      - "4317:4317"   # OTLP gRPC receiver
+      - "4318:4318"   # OTLP HTTP receiver
+      - "8888:8888"   # Prometheus metrics exposed by the collector
+    depends_on:
+      zipkin:
+        condition: service_healthy
+    networks:
+      - otel-network
+
+  service-b:
+    build:
+      context: ./service-b
+      dockerfile: Dockerfile
+    container_name: service-b
+    ports:
+      - "8081:8081"
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
+      - OTEL_SERVICE_NAME=service-b
+    env_file:
+      - ./service-b/.env
+    depends_on:
+      otel-collector:
+        condition: service_started
+    networks:
+      - otel-network
+
   service-a:
     build:
       context: ./service-a
@@ -9,15 +56,16 @@ services:
     environment:
       - PORT=8080
       - SERVICE_B_URL=http://service-b:8081
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
+      - OTEL_SERVICE_NAME=service-a
     depends_on:
-      - service-b
+      service-b:
+        condition: service_started
+      otel-collector:
+        condition: service_started
+    networks:
+      - otel-network
 
-  service-b:
-    build:
-      context: ./service-b
-      dockerfile: Dockerfile
-    container_name: service-b
-    ports:
-      - "8081:8081"
-    env_file:
-      - ./service-b/.env
+networks:
+  otel-network:
+    driver: bridge

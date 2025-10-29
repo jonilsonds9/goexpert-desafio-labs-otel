@@ -9,6 +9,8 @@ import (
 
 	"github.com/jonilsonds9/goexpert-desafio-labs-otel-service-a/internal/domain"
 	"github.com/jonilsonds9/goexpert-desafio-labs-otel-service-a/internal/utils"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 type CEPHandler struct {
@@ -24,6 +26,10 @@ func NewCEPHandler(httpClient *http.Client, serviceBURL string) http.Handler {
 }
 
 func (h *CEPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	tracer := otel.Tracer("service-a")
+	ctx, span := tracer.Start(r.Context(), "input-cep")
+	defer span.End()
+
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -42,7 +48,7 @@ func (h *CEPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Forward request to Service B
+	// Forward request to Service B with trace context
 	requestBody, err := json.Marshal(domain.CEPRequest{CEP: cep})
 	if err != nil {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -50,7 +56,7 @@ func (h *CEPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	serviceBReq, err := http.NewRequestWithContext(
-		r.Context(),
+		ctx,
 		http.MethodPost,
 		h.serviceBURL+"/api/weather",
 		bytes.NewBuffer(requestBody),
@@ -60,6 +66,9 @@ func (h *CEPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serviceBReq.Header.Set("Content-Type", "application/json")
+
+	// Propagate trace context
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(serviceBReq.Header))
 
 	resp, err := h.httpClient.Do(serviceBReq)
 	if err != nil {
